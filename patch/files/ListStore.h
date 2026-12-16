@@ -19,6 +19,22 @@
 
 namespace todolist {
 
+// File names (no folders) in a folder, like HalStorage::listFiles in CrossPoint 2.0
+// (removed in 2.1). Uses only open/openNextFile, which every version has.
+inline std::vector<String> filesIn(const char* dirPath, const int maxFiles) {
+  std::vector<String> names;
+  HalFile dir = Storage.open(dirPath);
+  if (!dir || !dir.isDirectory()) return names;
+  char name[128];
+  for (HalFile entry = dir.openNextFile(); entry && static_cast<int>(names.size()) < maxFiles;
+       entry = dir.openNextFile()) {
+    if (entry.isDirectory()) continue;
+    entry.getName(name, sizeof(name));
+    names.emplace_back(name);
+  }
+  return names;
+}
+
 // Per-list "hide done" choice. One file for all lists; names of lists that no longer exist
 // are dropped whenever it is saved, so deleting a list leaves nothing behind for long.
 constexpr const char* kHiddenFile = "/.crosspoint/todolist-hidden.txt";
@@ -58,7 +74,7 @@ inline bool saveList(const std::string& path, const std::vector<Item>& items) {
 // True if /Lists holds at least one list.
 inline bool hasAnyList() {
   if (!Storage.exists(kListsDir)) return false;
-  for (const String& file : Storage.listFiles(kListsDir, 200)) {
+  for (const String& file : filesIn(kListsDir, 200)) {
     if (isListPath(std::string(kListsDir) + "/" + file.c_str())) return true;
   }
   return false;
@@ -68,7 +84,7 @@ inline bool hasAnyList() {
 inline std::vector<std::string> allListPaths() {
   std::vector<std::string> paths;
   if (!Storage.exists(kListsDir)) return paths;
-  for (const String& file : Storage.listFiles(kListsDir, 200)) {
+  for (const String& file : filesIn(kListsDir, 200)) {
     std::string path = std::string(kListsDir) + "/" + file.c_str();
     if (isListPath(path)) paths.push_back(std::move(path));
   }
@@ -139,13 +155,13 @@ inline bool createList(const std::string& name) {
 inline void clearListThumbs(const std::string& path) {
   const std::string dir = "/.crosspoint/epub_" + std::to_string(std::hash<std::string>{}(path));
   if (!Storage.exists(dir.c_str())) return;
-  for (const String& cached : Storage.listFiles(dir.c_str(), 50)) {
+  for (const String& cached : filesIn(dir.c_str(), 50)) {
     if (cached.startsWith("thumb_")) Storage.remove((dir + "/" + cached.c_str()).c_str());
   }
 }
 
 inline void clearListThumbs() {
-  for (const String& file : Storage.listFiles(kListsDir, 200)) {
+  for (const String& file : filesIn(kListsDir, 200)) {
     const std::string path = std::string(kListsDir) + "/" + file.c_str();
     if (isListPath(path)) clearListThumbs(path);
   }
@@ -203,7 +219,7 @@ inline void ensureCover() {
   // Named covers of lists that are gone (deleted or renamed) are removed.
   std::vector<std::string> keep;
   for (const std::string& list : allListPaths()) keep.push_back(namedCoverPath(list));
-  for (const String& file : Storage.listFiles(kCoverDir, 300)) {
+  for (const String& file : filesIn(kCoverDir, 300)) {
     if (!file.startsWith("list_")) continue;
     const std::string path = std::string(kCoverDir) + "/" + file.c_str();
     if (std::find(keep.begin(), keep.end(), path) == keep.end()) Storage.remove(path.c_str());

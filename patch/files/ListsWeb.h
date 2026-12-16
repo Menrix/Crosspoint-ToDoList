@@ -35,7 +35,7 @@ inline void handleListIndex(WebServer& server) {
   JsonDocument doc;
   JsonArray lists = doc["lists"].to<JsonArray>();
   if (Storage.exists(kListsDir)) {
-    for (const String& file : Storage.listFiles(kListsDir, 200)) {
+    for (const String& file : filesIn(kListsDir, 200)) {
       const std::string path = std::string(kListsDir) + "/" + file.c_str();
       if (!isListPath(path)) continue;
       std::vector<Item> items;

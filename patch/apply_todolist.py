@@ -10,6 +10,7 @@ Every change is anchored to a piece of the original code. If CrossPoint changes 
 those places, the script stops with a clear message instead of building something broken.
 """
 
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -155,13 +156,22 @@ def main() -> None:
     src = web.read_text(encoding="utf-8")
     src = replace_once(src, '#include "CrossPointWebServer.h"\n',
                        '#include "CrossPointWebServer.h"\n#include "ListsWeb.h"\n', "web include")
-    src = replace_once(src,
-                       '  server->on("/api/files", HTTP_GET, [this] { handleFileListData(); });\n',
-                       '  server->on("/api/files", HTTP_GET, [this] { handleFileListData(); });\n'
-                       '  // to-do lists (Crosspoint-ToDoList)\n'
-                       '  server->on("/api/lists", HTTP_GET, [this] { todolist::handleListIndex(*server); });\n'
-                       '  server->on("/api/lists/add", HTTP_POST, [this] { todolist::handleListAdd(*server); });\n',
-                       "web routes")
+    old_route = '  server->on("/api/files", HTTP_GET, [this] { handleFileListData(); });\n'
+    new_route = '        {"/api/files", HTTP_GET, [](S& s) { s.handleFileListData(); }, nullptr},\n'
+    if old_route in src:  # CrossPoint 2.0: routes registered one by one
+        src = replace_once(src, old_route,
+                           old_route +
+                           '  // to-do lists (Crosspoint-ToDoList)\n'
+                           '  server->on("/api/lists", HTTP_GET, [this] { todolist::handleListIndex(*server); });\n'
+                           '  server->on("/api/lists/add", HTTP_POST, [this] { todolist::handleListAdd(*server); });\n',
+                           "web routes")
+    else:  # CrossPoint 2.1+: one route table
+        src = replace_once(src, new_route,
+                           new_route +
+                           '        // to-do lists (Crosspoint-ToDoList)\n'
+                           '        {"/api/lists", HTTP_GET, [](S& s) { todolist::handleListIndex(*s.server); }, nullptr},\n'
+                           '        {"/api/lists/add", HTTP_POST, [](S& s) { todolist::handleListAdd(*s.server); }, nullptr},\n',
+                           "web routes")
     web.write_text(src, encoding="utf-8")
 
     # 3) First start: an empty "To do" list in /Lists, so there is always one to open.
@@ -169,8 +179,13 @@ def main() -> None:
     src = main.read_text(encoding="utf-8")
     src = replace_once(src, '#include "SdCardFontSystem.h"\n',
                        '#include "SdCardFontSystem.h"\n#include "activities/reader/ListStore.h"\n', "main include")
-    src = replace_once(src, "  sdFontSystem.begin(renderer);\n",
-                       "  sdFontSystem.begin(renderer);\n"
+    # The font call gained arguments in CrossPoint 2.1, so match the line whatever its arguments.
+    starter = re.findall(r"^  sdFontSystem\.begin\(renderer[^;\n]*\);\n", src, flags=re.M)
+    if len(starter) != 1:
+        fail(f"'starter list': expected the anchor exactly once, found it {len(starter)} times. "
+             "CrossPoint probably changed this spot; the patch needs an update.")
+    src = replace_once(src, starter[0],
+                       starter[0] +
                        "  todolist::ensureStarterList();  // Crosspoint-ToDoList\n"
                        "  todolist::ensureCover();\n",
                        "starter list")
